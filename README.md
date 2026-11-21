@@ -1,2 +1,2 @@
 # EURCAA
-Official EURECAA website development projec
+Official EURECAA website development project
