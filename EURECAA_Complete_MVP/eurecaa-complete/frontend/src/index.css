@@ -1,0 +1,123 @@
+
+/* =========================================
+   EURECAA - GLOBAL DESIGN SYSTEM
+   ========================================= */
+
+:root {
+  /* Official brand colours */
+  --sky-mist: #EAF3FB;
+  --ink-blue: #0A2540;
+  --hot-pink: #FF4F8B;
+
+  /* Supporting colours */
+  --text: #263B50;
+  --text-muted: #64788C;
+  --white: #FFFFFF;
+  --border: rgba(10, 37, 64, 0.12);
+
+  /* Effects */
+  --shadow: 0 12px 35px rgba(10, 37, 64, 0.09);
+  --shadow-hover: 0 18px 40px rgba(10, 37, 64, 0.14);
+
+  /* Typography */
+  --sans: 'Inter', 'Segoe UI', Roboto, Arial, sans-serif;
+
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.6;
+  font-weight: 400;
+
+  color: var(--ink-blue);
+  background: var(--sky-mist);
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  color-scheme: light;
+}
+
+/* =========================================
+   GLOBAL RESET
+   ========================================= */
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  font-family: var(--sans);
+  color: var(--ink-blue);
+  background: var(--sky-mist);
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+/* =========================================
+   DEFAULT ELEMENT STYLING
+   ========================================= */
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin-top: 0;
+}
+
+::selection {
+  color: var(--ink-blue);
+  background: rgba(255, 79, 139, 0.25);
+}
+
+/* =========================================
+   ACCESSIBILITY
+   ========================================= */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
