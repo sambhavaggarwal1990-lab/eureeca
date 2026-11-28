@@ -1,14 +1,9 @@
-# EURECAA — runnable peer-to-peer learning MVP
 # EURECAA — React + FastAPI + PostgreSQL
 
-Based on the supplied EURECAA pitch deck, landing page, and clickable prototype. This implementation is a standalone full-stack MVP with persistent SQLite storage, a responsive frontend, password-based login, student/teacher/both roles, admin approval, a searchable class catalog, teacher publishing, enrollment, ratings, and a student/teacher dashboard.
 EURECAA connects college students with verified teachers, professors and faculty for practical online learning. This repository retains the supplied React + Vite UI and adds a FastAPI backend with PostgreSQL persistence.
 
-## Start (Python 3.10+, no pip dependencies)
 ## Repository layout
 
-```bash
-python server.py
 - `frontend/` — original React + Vite application; existing pages and styles are retained.
 - `backend/app/main.py` — compatibility API and shared SQLAlchemy models/security.
 - `backend/app/complete.py` — verification, teacher profiles, private documents, class schedules, payment gateway, payouts, notifications, admin and support APIs.
