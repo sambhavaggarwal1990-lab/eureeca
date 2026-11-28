@@ -3,6 +3,18 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import './App.css'
 
+
+function loadRazorpayCheckout() {
+  return new Promise((resolve, reject) => {
+    if (window.Razorpay) return resolve(true)
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.onload = () => resolve(true)
+    script.onerror = () => reject(new Error('Unable to load secure payment checkout.'))
+    document.body.appendChild(script)
+  })
+}
+
 const skills = [
   'Python',
   'Generative AI',
@@ -36,6 +48,13 @@ function App() {
   const [formError, setFormError] = useState('')
   const [authIsSignup, setAuthIsSignup] = useState(true)
   const [role, setRole] = useState('student')
+  const [otpPending, setOtpPending] = useState(false)
+  const [otpEmail, setOtpEmail] = useState('')
+  const [otpCode, setOtpCode] = useState('')
+  const [pendingPassword, setPendingPassword] = useState('')
+  const [pendingToken, setPendingToken] = useState('')
+  const [manualVerificationPending, setManualVerificationPending] = useState(false)
+  const [pendingTeacherApplication, setPendingTeacherApplication] = useState(null)
   const [modal, setModal] = useState(null)
 
   // Load the existing user session and available classes.
@@ -165,7 +184,26 @@ function App() {
     const endpoint = authIsSignup ? 'signup' : 'login'
 
     try {
+      if (authIsSignup) data.interests = (data.interests || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 3)
       const result = await api(endpoint, data)
+
+      if (authIsSignup || result.user?.verification_status !== 'approved') {
+        if (data.role === 'teacher' || data.role === 'both') {
+          setPendingTeacherApplication({ institution: data.college, designation: data.designation || 'Student Teacher', qualifications: data.qualifications || '', skills: (data.skills_to_teach || 'General').split(',').map(x => x.trim()).filter(Boolean).slice(0, 3), languages: ['English'] })
+        }
+        if (result.user?.verification_method === 'manual_document') {
+          setPendingToken(result.token)
+          setManualVerificationPending(true)
+          showNotice(result.message || 'Upload your college fee slip or ID card for verification.')
+        } else {
+          setPendingPassword(data.password)
+          setOtpEmail(data.email)
+          setOtpCode(result.development_otp || '')
+          setOtpPending(true)
+          showNotice(result.message || 'Check your college email for the verification code.')
+        }
+        return
+      }
 
       sessionStorage.setItem('eurecaa_token', result.token)
       setToken(result.token)
@@ -180,6 +218,73 @@ function App() {
       setClasses(classResult.classes)
       setPage('dashboard')
       setNotice('Welcome to EURECAA!')
+    } catch (error) {
+      setFormError(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleVerifyOtp(event) {
+    event.preventDefault()
+    setBusy(true)
+    setFormError('')
+    try {
+      await api('v1/auth/verify-otp', { email: otpEmail, code: otpCode })
+      const result = await api('login', { email: otpEmail, password: pendingPassword })
+      if (pendingTeacherApplication) {
+        await api('v1/teachers/apply', pendingTeacherApplication, result.token)
+      }
+      sessionStorage.setItem('eurecaa_token', result.token)
+      setToken(result.token)
+      setUser(result.user)
+      const [dash, classResult] = await Promise.all([
+        api('dashboard', undefined, result.token),
+        api('classes', undefined, result.token),
+      ])
+      setDashboard(dash)
+      setClasses(classResult.classes)
+      setOtpPending(false)
+      setPendingPassword('')
+      setPendingTeacherApplication(null)
+      setPage('dashboard')
+      showNotice('Your college email is verified. Welcome to EURECAA!')
+    } catch (error) {
+      setFormError(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDocumentUpload(event) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const file = form.get('verification_document')
+    if (!file || !file.size) { setFormError('Choose your fee slip or college ID card.'); return }
+    const body = new FormData()
+    body.append('file', file)
+    setBusy(true)
+    setFormError('')
+    try {
+      await api('v1/verification/documents?document_type=' + form.get('document_type'), { method: 'POST', body }, pendingToken)
+      if (pendingTeacherApplication) await api('v1/teachers/apply', pendingTeacherApplication, pendingToken)
+      setManualVerificationPending(false)
+      setPendingTeacherApplication(null)
+      setPendingToken('')
+      showNotice('Document submitted privately. Your verification is pending administrator review.')
+    } catch (error) {
+      setFormError(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resendOtp() {
+    setBusy(true)
+    try {
+      const result = await api('v1/auth/send-otp', { email: otpEmail })
+      if (result.development_otp) setOtpCode(result.development_otp)
+      showNotice(result.message || 'A new verification code has been sent.')
     } catch (error) {
       setFormError(error.message)
     } finally {
@@ -212,21 +317,53 @@ function App() {
       return
     }
 
-    const confirmed = window.confirm(
-      'Confirm demo enrollment? No real payment will be charged.',
-    )
-
+    const confirmed = window.confirm('Continue to booking and secure checkout?')
     if (!confirmed) return
-
     setBusy(true)
 
     try {
       const result = await api('enroll', { class_id: classId }, token)
-
       setModal(null)
-      await refreshDashboard()
-      setPage('dashboard')
-      showNotice(result.message)
+      if (result.payment_status === 'pending') {
+        const order = await api('v1/payments/orders', { enrollment_id: result.enrollment_id }, token)
+        if (order.provider === 'mock') {
+          const simulated = await api('v1/payments/mock/complete', { payment_id: order.payment_id, outcome: 'success' }, token)
+          await refreshDashboard()
+          setPage('dashboard')
+          showNotice(simulated.message || 'Development payment simulated. No real money was collected.')
+        } else if (order.provider === 'razorpay') {
+          await loadRazorpayCheckout()
+          const checkout = new window.Razorpay({
+            key: order.key_id,
+            amount: order.amount,
+            currency: order.currency,
+            name: 'EURECAA',
+            description: 'Class booking',
+            order_id: order.order_id,
+            handler: async (response) => {
+              try {
+                await api('v1/payments/razorpay/verify', {
+                  payment_id: order.payment_id,
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                }, token)
+                await refreshDashboard()
+                setPage('dashboard')
+                showNotice('Payment verified. Your booking is confirmed.')
+              } catch (error) { showNotice(error.message) }
+            },
+            modal: { ondismiss: () => showNotice('Checkout closed. Your booking remains pending until payment succeeds.') },
+            prefill: { name: user?.name || '', email: user?.email || '' },
+            theme: { color: '#1F2F54' },
+          })
+          checkout.open()
+        }
+      } else {
+        await refreshDashboard()
+        setPage('dashboard')
+        showNotice(result.message)
+      }
     } catch (error) {
       showNotice(error.message)
     } finally {
@@ -728,13 +865,23 @@ function App() {
                         <label>Full name</label>
                         <input name="name" required minLength={2} />
 
+                        <label>Phone number</label>
+                        <input name="phone" type="tel" pattern="[+]?[0-9]{10,15}" placeholder="10-digit mobile number" required />
+
                         <label>College</label>
                         <input name="college" required minLength={2} />
+
+                        <label>Course</label>
+                        <input name="course" placeholder="B.Tech CSE" required />
+
+                        <label>Skills you want to learn (up to 3, comma-separated)</label>
+                        <input name="interests" placeholder="Python, Excel, Communication" />
 
                         <label>Year of study</label>
                         <input
                           name="year"
                           placeholder="2nd year"
+                          required
                         />
 
                         <label>Join as</label>
@@ -751,11 +898,13 @@ function App() {
                         {role !== 'student' && (
                           <>
                             <label>Faculty approver's college email</label>
-                            <input
-                              name="faculty_email"
-                              type="email"
-                              required
-                            />
+                            <input name="faculty_email" type="email" required />
+                            <label>Teaching designation</label>
+                            <input name="designation" placeholder="Student mentor / Faculty" required />
+                            <label>Qualifications / experience</label>
+                            <textarea name="qualifications" rows="2" placeholder="Relevant background" />
+                            <label>Skills you want to teach (up to 3, comma-separated)</label>
+                            <input name="skills_to_teach" placeholder="Python, Excel, Public Speaking" required />
                           </>
                         )}
                       </>
@@ -793,9 +942,46 @@ function App() {
                     </button>
                   </form>
 
+                  {manualVerificationPending && (
+                    <form onSubmit={handleDocumentUpload} className="otp-verification-form">
+                      <h3>College document verification</h3>
+                      <p>Your email is not a recognised college domain. Submit a fee slip or college ID card for administrator review.</p>
+                      <label>Document type</label>
+                      <select name="document_type" required>
+                        <option value="fee_slip">College fee slip</option>
+                        <option value="id_card">College ID card</option>
+                      </select>
+                      <label>Upload document (PDF, JPG or PNG; max 5 MB)</label>
+                      <input name="verification_document" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required />
+                      {formError && <p className="form-error">{formError}</p>}
+                      <button className="button-primary form-submit" type="submit" disabled={busy}>{busy ? 'Uploading...' : 'Submit for verification'}</button>
+                    </form>
+                  )}
+
+                  {otpPending && (
+                    <form onSubmit={handleVerifyOtp} className="otp-verification-form">
+                      <h3>Verify your college email</h3>
+                      <p>Enter the 6-digit code sent to {otpEmail}.</p>
+                      <label>Verification code</label>
+                      <input
+                        value={otpCode}
+                        onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        minLength={6}
+                        maxLength={6}
+                        required
+                      />
+                      {formError && <p className="form-error">{formError}</p>}
+                      <button className="button-primary form-submit" type="submit" disabled={busy || otpCode.length !== 6}>
+                        {busy ? 'Verifying...' : 'Verify email'}
+                      </button>
+                      <button className="button-ghost" type="button" onClick={resendOtp} disabled={busy}>Resend code</button>
+                    </form>
+                  )}
+
                   <p className="form-footnote">
-                    A valid college email ending in .edu or .ac.in
-                    is required.
+                    Use your college email, or submit a fee slip / college ID card if you do not have one.
                   </p>
                 </div>
               </section>
