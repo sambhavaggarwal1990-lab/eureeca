@@ -4,11 +4,6 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
  * Pass { method, body, query, headers } as the second argument for PATCH/DELETE/query APIs.
  */
 export async function api(path, data, token = '') {
-  const options = {
-    method: data === undefined ? 'GET' : 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
   const isOptions = data && typeof data === 'object' &&
     ('method' in data || 'body' in data || 'query' in data || 'headers' in data)
   const config = isOptions ? data : { method: data === undefined ? 'GET' : 'POST', body: data }
@@ -21,27 +16,14 @@ export async function api(path, data, token = '') {
     options.body = config.body instanceof FormData ? config.body : JSON.stringify(config.body)
   }
 
-  if (token) {
-    options.headers.Authorization = `Bearer ${token}`
-  }
-
-  if (data !== undefined) {
-    options.body = JSON.stringify(data)
-  }
-
-  const response = await fetch(`/api/${path}`, options)
-  const result = await response.json()
-
   const response = await fetch(`${API_BASE}/api/${path}${query}`, options)
   const result = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new Error(result.error || 'Something went wrong')
     const detail = result.detail || result.error || result.message
     const message = typeof detail === 'string' ? detail :
       Array.isArray(detail) ? detail.map(item => item.msg).join(', ') : 'Something went wrong'
     throw new Error(message)
   }
-
   return result
 }
 
