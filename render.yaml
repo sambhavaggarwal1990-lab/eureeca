@@ -1,6 +1,4 @@
-databases:
-  - name: eurecaa-db
-    plan: basic-256mb
+
 services:
   - type: web
     name: eurecaa-api
@@ -11,7 +9,7 @@ services:
     disk: {name: uploads, mountPath: /data, sizeGB: 1}
     envVars:
       - {key: ENVIRONMENT, value: production}
-      - {key: DATABASE_URL, fromDatabase: {name: eurecaa-db, property: connectionString}}
+      - {key: DATABASE_URL, sync: false}
       - {key: SECRET_KEY, generateValue: true}
       - {key: UPLOAD_DIR, value: /data/uploads}
       - {key: TRUST_PROXY_HEADERS, value: "true"}
